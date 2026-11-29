@@ -3,7 +3,7 @@
 //! The native game, Microsoft account flow, installer, and touch-control
 //! settings remain owned by the existing launcher. This module only changes
 //! how those existing actions are presented on a phone.
-use super::*;
+use super::{install, update, Launcher, Page, P};
 use super::draw::{Face, Rect, hex};
 use super::ui::{CONTROL, Ui};
 
