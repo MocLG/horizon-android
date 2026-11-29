@@ -16,6 +16,8 @@ use winit::event_loop::ActiveEventLoop;
 use winit::platform::android::activity::AndroidApp;
 use winit::window::Window;
 
+mod compact;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Play,
@@ -319,7 +321,7 @@ impl Launcher {
         };
         let result = renderer.frame(hex(P.page, 1.0), |c| {
             let mut ui = Ui::new(c, &tap_pointer);
-            self.layout(&mut ui, margins);
+            self.compact_layout(&mut ui, margins);
         });
         if let Err(e) = result {
             log::warn!("Horizon launcher: frame failed: {e}");
