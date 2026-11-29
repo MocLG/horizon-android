@@ -573,7 +573,9 @@ impl Launcher {
     fn sign_in_dialog(&mut self, ui: &mut Ui, state: account::SignInState) {
         let (w, h) = (ui.c.width, ui.c.height);
         ui.c.rect(Rect::new(0.0, 0.0, w, h), 0.0, hex(P.page, 0.85));
-        let d = Rect::new((w - 420.0) / 2.0, (h - 250.0) / 2.0, 420.0, 250.0);
+        // Keep the sign-in panel inside narrow phone windows.
+        let dialog_width = w.min(420.0);
+        let d = Rect::new((w - dialog_width) / 2.0, (h - 250.0).max(16.0) / 2.0, dialog_width, 250.0);
         ui.c.rect(d, horizon_theme::RADIUS_PLATE, hex(P.surface, 1.0));
         let x = d.x + 24.0;
         let mut y = d.y + 22.0;
