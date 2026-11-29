@@ -97,7 +97,8 @@ impl Launcher {
 
         if let Some(crash) = self.crash.clone() {
             let row = Rect::new(x, top + card_height + 52.0, width, 42.0);
-            ui.text(row.x, row.y + 12.0, &format!("Last session: {crash}"), Face::Regular, 12.0, hex(P.danger, 1.0));
+            let crash_label = ui.c.fit(&format!("Last session: {crash}"), Face::Regular, 12.0, (row.w - 84.0).max(40.0));
+            ui.text(row.x, row.y + 12.0, &crash_label, Face::Regular, 12.0, hex(P.danger, 1.0));
             if ui.button(Rect::new(row.right() - 76.0, row.y + 3.0, 72.0, CONTROL), "Dismiss", false, true) {
                 self.crash = None;
             }
