@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
   workflow_dispatch:
 
 permissions:
@@ -62,19 +62,19 @@ jobs:
             "ndk;${ANDROID_NDK_VERSION}"
           yes | sdkmanager --licenses >/dev/null || true
 
-      - name: Configure release signing
+      - name: Configure release signing (optional)
         run: |
-          if [ -z "${ANDROID_KEYSTORE_BASE64}" ] || [ -z "${HORIZON_ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${HORIZON_ANDROID_KEY_ALIAS}" ]; then
-            echo "::error::Missing Android signing secrets. Set HORIZON_ANDROID_KEYSTORE_BASE64, HORIZON_ANDROID_KEYSTORE_PASSWORD and HORIZON_ANDROID_KEY_ALIAS in repository Settings > Secrets and variables > Actions."
-            exit 1
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${HORIZON_ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${HORIZON_ANDROID_KEY_ALIAS}" ]; then
+            keystore="$RUNNER_TEMP/horizon-release.keystore"
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "$keystore"
+            {
+              echo "HORIZON_ANDROID_KEYSTORE=$keystore"
+              echo "HORIZON_ANDROID_KEYSTORE_PASSWORD=${HORIZON_ANDROID_KEYSTORE_PASSWORD}"
+              echo "HORIZON_ANDROID_KEY_ALIAS=${HORIZON_ANDROID_KEY_ALIAS}"
+            } >> "$GITHUB_ENV"
+          else
+            echo "Release signing secrets are not configured; the APK will use the Android debug key."
           fi
-          keystore="$RUNNER_TEMP/horizon-release.keystore"
-          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "$keystore"
-          {
-            echo "HORIZON_ANDROID_KEYSTORE=$keystore"
-            echo "HORIZON_ANDROID_KEYSTORE_PASSWORD=${HORIZON_ANDROID_KEYSTORE_PASSWORD}"
-            echo "HORIZON_ANDROID_KEY_ALIAS=${HORIZON_ANDROID_KEY_ALIAS}"
-          } >> "$GITHUB_ENV"
 
       - name: Fetch Gradle wrapper
         run: |
@@ -86,6 +86,7 @@ jobs:
         run: android/build.sh
 
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           HORIZON_ANDROID_REPO: ${{ github.repository }}
