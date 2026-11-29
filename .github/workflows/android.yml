@@ -127,3 +127,47 @@ jobs:
             echo "- Ref: `$GITHUB_REF`"
             echo "- Commit: `$GITHUB_SHA`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  capture-emulator-screenshot:
+    needs: build-and-publish
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Download APK from build job
+        uses: actions/download-artifact@v4
+        with:
+          name: horizon-android-apk
+          path: ./apk
+
+      - name: Verify APK
+        run: |
+          apk=$(find ./apk -maxdepth 1 -name 'horizon-*-android-arm64.apk' -print -quit)
+          test -n "$apk"
+          echo "APK_PATH=$apk" >> "$GITHUB_ENV"
+          ls -lh "$apk"
+
+      - name: Boot Android ARM64 emulator and capture launcher
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            adb install "$APK_PATH"
+            adb shell monkey -p com.lukagejak.horizon 1
+            sleep 35
+            mkdir -p screenshots
+            adb shell screencap -p /sdcard/horizon-home.png
+            adb pull /sdcard/horizon-home.png screenshots/horizon-home.png
+            test -s screenshots/horizon-home.png
+
+      - name: Upload real emulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-real-emulator-screenshot
+          path: screenshots/horizon-home.png
+          if-no-files-found: error
+          retention-days: 14
