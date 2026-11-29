@@ -5,7 +5,7 @@
 //! how those existing actions are presented on a phone.
 use super::*;
 use super::draw::{Face, Rect, hex};
-use super::ui::{CONTROL, GUTTER, Pointer, Ui};
+use super::ui::{CONTROL, Ui};
 
 impl Launcher {
     pub(super) fn compact_layout(&mut self, ui: &mut Ui, (left, right): (f32, f32)) {
@@ -77,7 +77,7 @@ impl Launcher {
         let action_label = if self.paths.prepared() { "Play" } else { "Prepare" };
         let action_width = 132.0_f32.min((width - 44.0).max(92.0));
         let action = Rect::new(card.right() - action_width - 20.0, top + card_height - 58.0, action_width, 42.0);
-        let enabled = !self.busy() && (self.paths.prepared() || width > 210.0);
+        let enabled = !self.busy();
         if ui.button(action, action_label, true, enabled) {
             if self.paths.prepared() {
                 match install::game_args(&self.paths) {
@@ -103,11 +103,12 @@ impl Launcher {
             }
         }
 
-        if let Some(release) = self.update.lock().unwrap().clone() {
+        let release = self.update.lock().unwrap().clone();
+        if let Some(release) = release {
             let y = top + card_height + if self.crash.is_some() { 94.0 } else { 54.0 };
             let label = format!("Update available: {}", release.name);
             ui.text(x + 2.0, y + 8.0, &label, Face::Regular, 13.0, hex(P.ink_soft, 1.0));
-            if ui.button(Rect::new(content_right(x, width) - 104.0, y, 100.0, CONTROL), "Update", false, !self.busy()) {
+            if ui.button(Rect::new(x + width - 104.0, y, 100.0, CONTROL), "Update", false, !self.busy()) {
                 self.run("Updating", move |_, paths, log| update::install(&release, paths, log));
             }
         }
@@ -117,6 +118,3 @@ impl Launcher {
     }
 }
 
-fn content_right(x: f32, width: f32) -> f32 {
-    x + width
-}
