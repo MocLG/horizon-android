@@ -2,6 +2,8 @@ name: Android APK
 
 on:
   push:
+    branches: [main, 'feature/**']
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -9,12 +11,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: android-apk-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     env:
       ANDROID_NDK_VERSION: 27.2.12479018
       HORIZON_ANDROID_PROFILE: release
@@ -49,34 +52,50 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+          components: rustfmt
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Cache Rust and Android build inputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            android/build/cache
+          key: ${{ runner.os }}-android-${{ hashFiles('Cargo.lock', 'android/**/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-android-
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK and NDK
+      - name: Accept Android SDK licences and install SDK/NDK
         run: |
+          yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;${ANDROID_NDK_VERSION}"
-          yes | sdkmanager --licenses >/dev/null || true
 
-      - name: Configure release signing
+      - name: Configure release signing (optional)
         run: |
-          if [ -z "${ANDROID_KEYSTORE_BASE64}" ] || [ -z "${HORIZON_ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${HORIZON_ANDROID_KEY_ALIAS}" ]; then
-            echo "::error::Missing Android signing secrets. Set HORIZON_ANDROID_KEYSTORE_BASE64, HORIZON_ANDROID_KEYSTORE_PASSWORD and HORIZON_ANDROID_KEY_ALIAS in repository Settings > Secrets and variables > Actions."
-            exit 1
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${HORIZON_ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${HORIZON_ANDROID_KEY_ALIAS}" ]; then
+            keystore="$RUNNER_TEMP/horizon-release.keystore"
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "$keystore"
+            {
+              echo "HORIZON_ANDROID_KEYSTORE=$keystore"
+              echo "HORIZON_ANDROID_KEYSTORE_PASSWORD=${HORIZON_ANDROID_KEYSTORE_PASSWORD}"
+              echo "HORIZON_ANDROID_KEY_ALIAS=${HORIZON_ANDROID_KEY_ALIAS}"
+            } >> "$GITHUB_ENV"
+          else
+            echo "Release signing secrets are not configured; the APK will use the Android debug key."
           fi
-          keystore="$RUNNER_TEMP/horizon-release.keystore"
-          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "$keystore"
-          {
-            echo "HORIZON_ANDROID_KEYSTORE=$keystore"
-            echo "HORIZON_ANDROID_KEYSTORE_PASSWORD=${HORIZON_ANDROID_KEYSTORE_PASSWORD}"
-            echo "HORIZON_ANDROID_KEY_ALIAS=${HORIZON_ANDROID_KEY_ALIAS}"
-          } >> "$GITHUB_ENV"
 
-      - name: Fetch Gradle wrapper
+      - name: Fetch and verify Gradle wrapper
         run: |
           jar=android/gradle/wrapper/gradle-wrapper.jar
           curl -fsSL -o "$jar" https://raw.githubusercontent.com/gradle/gradle/v8.14.5/gradle/wrapper/gradle-wrapper.jar
@@ -85,7 +104,8 @@ jobs:
       - name: Build APK
         run: android/build.sh
 
-      - name: Publish release
+      - name: Publish signed release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_BASE64 != ''
         env:
           GH_TOKEN: ${{ github.token }}
           HORIZON_ANDROID_REPO: ${{ github.repository }}
@@ -97,3 +117,57 @@ jobs:
           name: horizon-android-apk
           path: android/build/horizon-*-android-arm64.apk
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Write build summary
+        if: always()
+        run: |
+          {
+            echo "## Horizon Android build"
+            echo "- Ref: `$GITHUB_REF`"
+            echo "- Commit: `$GITHUB_SHA`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  capture-emulator-screenshot:
+    needs: build-and-publish
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Download APK from build job
+        uses: actions/download-artifact@v4
+        with:
+          name: horizon-android-apk
+          path: ./apk
+
+      - name: Verify APK
+        run: |
+          apk=$(find ./apk -maxdepth 1 -name 'horizon-*-android-arm64.apk' -print -quit)
+          test -n "$apk"
+          echo "APK_PATH=$apk" >> "$GITHUB_ENV"
+          ls -lh "$apk"
+
+      - name: Boot Android ARM64 emulator and capture launcher
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            adb install "$APK_PATH"
+            adb shell monkey -p com.lukagejak.horizon 1
+            sleep 35
+            mkdir -p screenshots
+            adb shell screencap -p /sdcard/horizon-home.png
+            adb pull /sdcard/horizon-home.png screenshots/horizon-home.png
+            test -s screenshots/horizon-home.png
+
+      - name: Upload real emulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-real-emulator-screenshot
+          path: screenshots/horizon-home.png
+          if-no-files-found: error
+          retention-days: 14
