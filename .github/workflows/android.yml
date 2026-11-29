@@ -3,18 +3,21 @@ name: Android APK
 on:
   push:
     branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: android-apk-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     env:
       ANDROID_NDK_VERSION: 27.2.12479018
       HORIZON_ANDROID_PROFILE: release
@@ -49,18 +52,34 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+          components: rustfmt
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Cache Rust and Android build inputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            android/build/cache
+          key: ${{ runner.os }}-android-${{ hashFiles('Cargo.lock', 'android/**/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-android-
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK and NDK
+      - name: Accept Android SDK licences and install SDK/NDK
         run: |
+          yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;${ANDROID_NDK_VERSION}"
-          yes | sdkmanager --licenses >/dev/null || true
 
       - name: Configure release signing (optional)
         run: |
@@ -76,7 +95,7 @@ jobs:
             echo "Release signing secrets are not configured; the APK will use the Android debug key."
           fi
 
-      - name: Fetch Gradle wrapper
+      - name: Fetch and verify Gradle wrapper
         run: |
           jar=android/gradle/wrapper/gradle-wrapper.jar
           curl -fsSL -o "$jar" https://raw.githubusercontent.com/gradle/gradle/v8.14.5/gradle/wrapper/gradle-wrapper.jar
@@ -85,8 +104,8 @@ jobs:
       - name: Build APK
         run: android/build.sh
 
-      - name: Publish release
-        if: github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_BASE64 != ''
+      - name: Publish signed release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_BASE64 != ''
         env:
           GH_TOKEN: ${{ github.token }}
           HORIZON_ANDROID_REPO: ${{ github.repository }}
@@ -98,3 +117,13 @@ jobs:
           name: horizon-android-apk
           path: android/build/horizon-*-android-arm64.apk
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Write build summary
+        if: always()
+        run: |
+          {
+            echo "## Horizon Android build"
+            echo "- Ref: `$GITHUB_REF`"
+            echo "- Commit: `$GITHUB_SHA`"
+          } >> "$GITHUB_STEP_SUMMARY"
