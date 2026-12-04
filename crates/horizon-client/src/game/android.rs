@@ -203,7 +203,15 @@ fn save_layout(home: &Path, layout: &controls::layout::Layout) -> std::io::Resul
 impl AndroidGame {
     /// The game with `args` (`--resources`, `--session-file`), at its loading screen.
     pub(crate) fn start(args: Vec<String>) -> Result<Self> {
-        let options = Options::from_args(args.into_iter())?.ok_or("no options")?;
+        let home = std::env::current_dir()?;
+        let launch = LaunchArguments::parse(
+            args.into_iter(),
+            &home,
+            &home,
+            std::env::var_os("HORIZON_HOME").as_deref(),
+        )?;
+        let options = Options::read(Options::validate(launch)?.ok_or("no options")?)?;
+        super::native_hooks::install_block_contact_hooks();
         horizon_threads::put_helpers_behind();
         horizon_threads::favour_current();
         let started = Instant::now();
@@ -298,7 +306,13 @@ impl AndroidGame {
             })
         });
         Ok(Self {
-            app: super::resource_loader::loading_app(options, settings, vanilla_root, None, started)?,
+            app: super::resource_loader::loading_app(
+                options,
+                settings,
+                vanilla_root,
+                None,
+                started,
+            )?,
             home,
             contacts: HashMap::new(),
             buttons: Vec::new(),
@@ -1271,7 +1285,11 @@ impl AndroidGame {
     /// 20 GUI pixels, centred at the bottom.
     fn hotbar_slot(&self, at: (f32, f32)) -> Option<usize> {
         let screen = self.screen();
-        let scale = HudBatch::new([screen.width as u32, screen.height as u32]).scale;
+        let options = match &self.app {
+            App::Ready(split) => split.host.settings.gui_scale_inputs(),
+            App::Loading(loading) => loading.settings.gui_scale_inputs(),
+        };
+        let scale = Game::gui_metrics([screen.width as u32, screen.height as u32], options).scale;
         let slot = 20.0 * scale;
         let left = (screen.width - 9.0 * slot) / 2.0;
         if at.1 < screen.height - slot || at.0 < left || at.0 >= left + 9.0 * slot {
@@ -1298,7 +1316,7 @@ fn load_controls_into(current: &Controls) -> Controls {
 /// GUI scales past vanilla's largest, for a phone's small screen: the GUI's
 /// smallest height goes from vanilla's 240 GUI pixels to 160.
 fn set_larger_interface(on: bool) {
-    horizon_client::hud::GUI_MIN_HEIGHT.store(if on { 160 } else { 240 }, Ordering::Relaxed);
+    horizon_client::window::GUI_MIN_HEIGHT.store(if on { 160 } else { 240 }, Ordering::Relaxed);
 }
 
 fn tap_key(game: &mut Game, key: KeyCode) {

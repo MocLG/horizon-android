@@ -5,13 +5,15 @@ plugins {
 // android/build.sh fills these: the native libraries (the game, the java
 // launcher, libc++) and the assets (the Java runtime, the exporters).
 def staged = rootProject.file('build/stage')
+def testBuild = project.findProperty('horizonTestBuild') == '1'
 
 android {
     namespace 'com.lukagejak.horizon'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.lukagejak.horizon'
+        applicationId testBuild ? 'com.lukagejak.horizon.test' : 'com.lukagejak.horizon'
+        manifestPlaceholders = [horizonLabel: testBuild ? 'Horizon Test' : '@string/app_name']
         minSdk 29
         targetSdk 35
         versionCode Integer.parseInt(project.findProperty('horizonVersionCode') ?: '1')
@@ -44,7 +46,7 @@ android {
         release {
             minifyEnabled false
             shrinkResources false
-            signingConfig System.getenv('HORIZON_ANDROID_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+            signingConfig((!testBuild && System.getenv('HORIZON_ANDROID_KEYSTORE')) ? signingConfigs.release : signingConfigs.debug)
         }
     }
 

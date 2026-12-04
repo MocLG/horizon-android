@@ -8,12 +8,12 @@
 //! stopped half way (cancelled, no network) keeps the files it finished: the next one fetches
 //! only the rest.
 
-use crate::sources::{fetch_checked, fetch_manifest, sha1_file, sha1_hex, write_file, Fetch, Pins};
+use crate::sources::{Fetch, Pins, fetch_checked, fetch_manifest, sha1_file, sha1_hex, write_file};
 use serde_json::Value;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
 const OBJECTS: &str = "https://resources.download.minecraft.net";
@@ -28,13 +28,29 @@ static TOTAL: AtomicUsize = AtomicUsize::new(0);
 
 /// How far the download under way is, files done of how many; none when none runs.
 pub fn progress() -> Option<(usize, usize)> {
+    #[cfg(not(target_os = "android"))]
+    if let Some(p) = crate::downloads::current_progress() {
+        return Some((
+            p.completed as usize,
+            (p.completed + p.pending + p.active + p.failed) as usize,
+        ));
+    }
     let total = TOTAL.load(Relaxed);
     (total > 0).then(|| (DONE.load(Relaxed).min(total), total))
 }
 
-const CANCELLED: &str = "Download cancelled. Download again to go on where it stopped.";
+#[cfg(not(target_os = "android"))]
+pub use crate::downloads::CANCELLED;
+#[cfg(target_os = "android")]
+pub const CANCELLED: &str = "Download cancelled.";
 
+/// Files downloaded at a time. Most of a version is thousands of small assets, so files in
+/// parallel over the shared HTTP pool is what fills the line.
+pub const JOBS: usize = 16;
 /// One file to download, with the size Mojang lists for it when it lists one.
+#[cfg(not(target_os = "android"))]
+type File = crate::downloads::Artifact;
+#[cfg(target_os = "android")]
 struct File {
     url: String,
     sha1: String,
@@ -46,6 +62,44 @@ struct File {
 /// whole are kept. An asset that fails is a line in the log (the game is then partly silent),
 /// anything else an error. `cancel` stops it between files.
 pub fn download(
+    pins: &Pins,
+    dir: &Path,
+    os: &str,
+    jobs: usize,
+    fetch: Fetch,
+    cancel: &AtomicBool,
+    log: &dyn Fn(String),
+) -> Result<(), String> {
+    download_with(
+        #[cfg(not(target_os = "android"))]
+        None,
+        pins,
+        dir,
+        os,
+        jobs,
+        fetch,
+        cancel,
+        log,
+    )
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn download_http(
+    pins: &Pins,
+    dir: &Path,
+    os: &str,
+    jobs: usize,
+    fetch: Fetch,
+    cancel: &AtomicBool,
+    log: &dyn Fn(String),
+) -> Result<(), String> {
+    let http = crate::downloads::shared()?.session();
+    download_with(Some(&http), pins, dir, os, jobs, fetch, cancel, log)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn download_with(
+    #[cfg(not(target_os = "android"))] http: Option<&crate::downloads::Downloader>,
     pins: &Pins,
     dir: &Path,
     os: &str,
@@ -111,7 +165,6 @@ pub fn download(
     log(format!(
         "Downloading Minecraft {v} from Mojang: the game and {libraries} libraries"
     ));
-    fetch_all(&game, jobs, fetch, cancel, log)?;
     let index = &manifest["assetIndex"];
     let index = File {
         url: text(index, "url")?,
@@ -121,6 +174,32 @@ pub fn download(
             .join("assets/indexes")
             .join(relative(&format!("{}.json", text(index, "id")?))?),
     };
+    #[cfg(not(target_os = "android"))]
+    if let Some(http) = http {
+        let discovered = crate::downloads::run(http.download(&index, cancel))
+            .and_then(|_| objects(&read_json(&index.path)?, dir));
+        let objects = match discovered {
+            Ok(objects) => objects,
+            Err(e) => {
+                if e == CANCELLED {
+                    return Err(e);
+                }
+                crate::downloads::run(http.batch(&game, cancel, log))?;
+                log(format!("The sounds could not all be downloaded: {e}"));
+                return Ok(());
+            }
+        };
+        log(format!("Downloading the sounds ({} files)", objects.len()));
+        let assets = crate::downloads::run(http.install(&game, &objects, cancel, log))?;
+        if let Err(e) = assets {
+            if e == CANCELLED {
+                return Err(e);
+            }
+            log(format!("The sounds could not all be downloaded: {e}"));
+        }
+        return Ok(());
+    }
+    fetch_all(&game, jobs, fetch, cancel, log)?;
     let assets = fetch_all(std::slice::from_ref(&index), 1, fetch, cancel, log)
         .and_then(|_| objects(&read_json(&index.path)?, dir))
         .and_then(|objects| {
@@ -174,6 +253,41 @@ pub fn java_runtime(
     cancel: &AtomicBool,
     log: &dyn Fn(String),
 ) -> Result<PathBuf, String> {
+    java_runtime_with(
+        #[cfg(not(target_os = "android"))]
+        None,
+        component,
+        runtime,
+        jobs,
+        fetch,
+        cancel,
+        log,
+    )
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn java_runtime_http(
+    component: &str,
+    runtime: &Path,
+    jobs: usize,
+    fetch: Fetch,
+    cancel: &AtomicBool,
+    log: &dyn Fn(String),
+) -> Result<PathBuf, String> {
+    let http = crate::downloads::shared()?.session();
+    java_runtime_with(Some(&http), component, runtime, jobs, fetch, cancel, log)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn java_runtime_with(
+    #[cfg(not(target_os = "android"))] http: Option<&crate::downloads::Downloader>,
+    component: &str,
+    runtime: &Path,
+    jobs: usize,
+    fetch: Fetch,
+    cancel: &AtomicBool,
+    log: &dyn Fn(String),
+) -> Result<PathBuf, String> {
     let platform = java_platform().ok_or("Mojang has no Java for this system")?;
     let index: Value = serde_json::from_slice(&fetch(JAVA_RUNTIMES)?)
         .map_err(|e| format!("Mojang's Java index: {e}"))?;
@@ -219,6 +333,12 @@ pub fn java_runtime(
         "Downloading Minecraft's Java {name} from Mojang ({} files)",
         downloads.len()
     ));
+    #[cfg(not(target_os = "android"))]
+    match http {
+        Some(http) => crate::downloads::run(http.batch(&downloads, cancel, log)),
+        None => fetch_all(&downloads, jobs, fetch, cancel, log),
+    }?;
+    #[cfg(target_os = "android")]
     fetch_all(&downloads, jobs, fetch, cancel, log)?;
     #[cfg(unix)]
     {

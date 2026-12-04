@@ -15,11 +15,10 @@ import java.io.FileNotFoundException;
  * read the app's own files: the one APK in the cache folder, read only.
  */
 public final class ApkProvider extends ContentProvider {
-    static final String AUTHORITY = "com.lukagejak.horizon.update";
     static final String NAME = "update.apk";
 
-    static Uri uri() {
-        return Uri.parse("content://" + AUTHORITY + "/" + NAME);
+    static Uri uri(android.content.Context context) {
+        return Uri.parse("content://" + context.getPackageName() + ".update/" + NAME);
     }
 
     private File file() {

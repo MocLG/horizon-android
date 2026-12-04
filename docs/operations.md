@@ -11,6 +11,7 @@ How decisions are made is in [GOVERNANCE.md](../GOVERNANCE.md); how a change rea
 | --- | --- |
 | **Horizon Team** (GitHub team `horizon-team`, write access) | Review, label and merge pull requests; approve a fork's workflow runs; re-run failed jobs; start workflows by hand (`gh workflow run`); add `release-blocker` to an issue; merge in horizon-mods (form pull requests too) and upload its `staging` files |
 | **Trusted reviewers** (`.github/trusted-reviewers.txt`) | `/nightly`, `/close`, `/reopen`, `/label`, `/unlabel`, `/unclaim` by comment ([release-flow.md](release-flow.md#trusted-reviewers)) |
+| **Merge reviewers** (`.github/merge-reviewers.txt`) | `/merge` by comment on someone else's pull request, inside the folders and until the day their line names ([release-flow.md](release-flow.md#merge-reviewers)) |
 | **Council** (🏛️ Council on Discord) | Decide by poll (`/vote`, `/poll start`); emergency actions (GOVERNANCE.md 4.6) |
 | **Organisation owners** (Ludovic and rdbtCVS since 2026-11-11, council poll P28) | Repository variables and secrets (`SELF_HOSTED_CI`, `RELEASES_PAUSED`), branch protection, adding people to GitHub teams, merging past a missing review, the security advisories |
 | **Code owners** (`.github/CODEOWNERS`: the team `horizon-rust/council`, P35) | Approve pull requests that touch `.github/`, `tools/ci/`, the release, signing and update code |
@@ -29,14 +30,15 @@ Nobody merges automatically. A Team member:
    force-push a contributor's branch (merge main into it instead).
 
 Risky pull requests (saves, the network or server thread, world generation, the launcher's installs and updates,
-the harnesses, anything over ~500 lines) get `needs-proof` and wait until someone has played the change: both
+the harnesses, anything over ~3000 lines of code) get `needs-proof` and wait until someone has played the change: both
 single-player paths, a LAN guest, a screenshot for anything visible. The list is in
 [release-flow.md](release-flow.md#merging).
 
 A pull request that touches a CODEOWNERS path needs a code owner's approving review: GitHub keeps its merge button
 locked until then. Leave it open and say in the thread that it waits for a code owner.
 
-Pull requests opened by the maintainer's agents (author `ludovic111`, body starting "Opened by Ludovic's AI agent")
+Pull requests opened by the maintainer's agents (author `ludovic111`, body starting "Opened by Ludovic's AI agent"
+or ending with a "🤖 Agent:" line)
 are ordinary pull requests: review and merge them like any other, or close them if they went stale. Closing keeps
 the branch.
 
@@ -46,7 +48,8 @@ Everything below runs by itself on GitHub; you only step in when something is wr
 
 - **The Nightly** is the only build players get. The train (`release.yml`, every 10 minutes) starts one after 5
   player-facing merges, or when the oldest has waited 6 hours, or at once for a pull request labelled
-  `release-now`. Only a commit where both `checks` and `parity-main` passed ships. Who may add `release-now` is the
+  `release-now`. Only a commit where both `checks` and `parity-main` passed ships. Its build also builds and
+  publishes the mod SDK of that commit ([release-flow](release-flow.md#mod-sdk)). Who may add `release-now` is the
   council's choice; until it decides, leave the label to the maintainer.
 - **Stopping Nightlies:** open an issue about the problem and label it `release-blocker`. Nothing is published
   while it is open, forced builds included. Close it when the fix is on main.
@@ -68,7 +71,7 @@ is waiting, and closes it once the runners are back.
 | Runner label | What waits | What to do |
 | --- | --- | --- |
 | `horizon-light` (bots) | Triage and claim commands, labels, overlap notes, the Mojang check | An organisation owner sets `SELF_HOSTED_CI` to `off` (Settings → Secrets and variables → Actions → Variables). Then everything runs on GitHub |
-| `horizon-checks` | `verify` of this repository's own pull requests ending in 0 or 1 | Same switch (`off` or `light`), then re-run the waiting checks. Forks' pull requests never use these runners |
+| `horizon-checks` | `verify` of pull requests ending in 0, approved forks' included | Same switch (`off` or `light`), then re-run the waiting checks. Forks' pull requests see no repository variable, so they wait for these runners |
 | `horizon-game` | A pull request's own parity job | It isn't required: merge on `verify`, and label pull requests that touch gameplay `needs-proof` |
 | `horizon-parity-main` | parity-main on main | Nothing can be done on GitHub. Nightlies wait for the last commit it passed on |
 | `horizon-nightly`, `horizon-release` | The Nightly's and the launcher's macOS builds | Nothing can be done on GitHub. No Nightly or launcher release until the Mac is back |
@@ -100,14 +103,14 @@ is out, so label that pull request `release-now` (or ask the council to) once it
 
 ## Kira
 
-Kira runs on Railway and needs nobody's machine.
+Kira runs on Ludovic's home server (ludothinkpad, behind a Cloudflare Tunnel) and needs no contributor's machine.
 
 - **Questions Kira can't answer** ("passed to the team") are listed in #kira-handoffs. Answer the member in their
   thread.
 - **Switches anyone on staff can use:** `/kira-ai off|on` (AI answers), the triage pause.
 - **Polls:** `/vote question:` (council members) starts a 24-hour poll; `/poll start` for the other kinds. The
-  results are in #polls-and-decisions and in `https://kira-production-500e.up.railway.app/decisions.json`.
-- **If Kira is down:** only the account holder can reach Railway today. Post in #council so someone tells him.
+  results are in #polls-and-decisions and in `https://mcp.playhorizon.dev/decisions.json`.
+- **If Kira is down:** only the account holder can reach the host today. Post in #council so someone tells him.
 
 ## The official server
 
@@ -128,5 +131,5 @@ council member tells the panel holders and the host.
 
 - Code and merges: the Horizon Team, in #horizon-team.
 - Decisions: the council, by poll.
-- Accounts (GitHub organisation, Discord ownership, Railway, the server panel, domains): the account holders; the
+- Accounts (GitHub organisation, Discord ownership, the home server, the server panel, domains): the account holders; the
   list is in GOVERNANCE.md section 11.

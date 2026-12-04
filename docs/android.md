@@ -93,7 +93,11 @@ is one and the NDK's own clang otherwise, against the NDK's sysroot, so a
 Linux x86_64 host needs no system LLVM. On an aarch64 host qemu runs the
 SDK's aapt2.
 
-The APK lands in `android/build/`. Set `HORIZON_ANDROID_KEYSTORE`,
+The APK lands in `android/build/`. Set `HORIZON_ANDROID_TEST=1` to build
+a debug-signed Horizon Test APK alongside the installed release. It has
+separate app data and does not check for production updates.
+
+Set `HORIZON_ANDROID_KEYSTORE`,
 `HORIZON_ANDROID_KEYSTORE_PASSWORD` and `HORIZON_ANDROID_KEY_ALIAS` to sign
 it with your key, else Gradle's debug key signs it. `HORIZON_EXPORTERS`
 names a release's `exporters` folder to ship when it was built from the

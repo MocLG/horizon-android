@@ -366,7 +366,7 @@ public class HorizonActivity extends NativeActivity {
             return;
         }
         Intent intent = new Intent(Intent.ACTION_VIEW)
-                .setDataAndType(ApkProvider.uri(), "application/vnd.android.package-archive")
+                .setDataAndType(ApkProvider.uri(this), "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(intent);
     }

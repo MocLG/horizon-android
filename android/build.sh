@@ -34,6 +34,7 @@ commit=$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 export HORIZON_ANDROID_BUILD="${HORIZON_ANDROID_BUILD:-$version+$commit.$(date -u +%Y%m%d%H%M)}"
 jobs="${HORIZON_ANDROID_JOBS:-4}"
 profile="${HORIZON_ANDROID_PROFILE:-release}"
+export HORIZON_ANDROID_TEST="${HORIZON_ANDROID_TEST:-0}"
 # The Azure app players sign in through (public; Settings can override it).
 export HORIZON_MSA_CLIENT_ID="${HORIZON_MSA_CLIENT_ID:-5be5d759-7f2f-4790-be62-438977cdc7a5}"
 
@@ -77,7 +78,7 @@ cp "$jre_zip" "$stage/assets/jre-25.zip"
 echo "== Horizon's version folder"
 root="$build/root"
 rm -rf "$root" && mkdir -p "$root"
-(cd "$repo" && cp --parents -r research-lock.json LICENSE crates/horizon-prepare/Cargo.toml \
+(cd "$repo" && cp --parents -r research-lock.json LICENSE LICENSES THIRD_PARTY_NOTICES.md crates/horizon-prepare/Cargo.toml \
     crates/horizon-prepare/build.rs crates/horizon-prepare/src \
     mods/horizon/src/test/java/dev/horizonlab/parity "$root/")
 # Exporter classes of a release built from the same sources save the phone
@@ -105,10 +106,14 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 code=$(date -u +%s | cut -c1-9)
 ./gradlew --no-daemon -q :app:assembleRelease "${aapt2[@]}" \
     -PhorizonVersionName="$version" \
-    -PhorizonVersionCode="$code"
-apk="$build/horizon-$version-android-arm64.apk"
+    -PhorizonVersionCode="$code" -PhorizonTestBuild="$HORIZON_ANDROID_TEST"
+if [ "$HORIZON_ANDROID_TEST" = 1 ]; then
+    apk="$build/horizon-$version-android-arm64-test.apk"
+else
+    apk="$build/horizon-$version-android-arm64.apk"
+    # For android/release.sh: the tag the updater compares.
+    printf '%s\n' "$code" > "$build/version-code"
+    printf '%s\n' "$HORIZON_ANDROID_BUILD" > "$build/version-name"
+fi
 cp app/build/outputs/apk/release/app-release.apk "$apk"
-# For android/release.sh: the tag the updater compares.
-printf '%s\n' "$code" > "$build/version-code"
-printf '%s\n' "$HORIZON_ANDROID_BUILD" > "$build/version-name"
 echo "Built $apk"

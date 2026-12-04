@@ -35,7 +35,11 @@ fn agent() -> ureq::Agent {
 
 /// The release a tag and its assets describe, if it has an APK.
 fn read(json: &serde_json::Value) -> Option<Release> {
-    let code = json["tag_name"].as_str()?.strip_prefix("android-")?.parse().ok()?;
+    let code = json["tag_name"]
+        .as_str()?
+        .strip_prefix("android-")?
+        .parse()
+        .ok()?;
     let asset = json["assets"]
         .as_array()?
         .iter()
@@ -66,10 +70,17 @@ fn newer() -> Result<Option<Release>, String> {
 /// Looks for an update on its own thread; the result lands in the returned slot.
 pub fn check() -> Arc<Mutex<Option<Release>>> {
     let slot = Arc::new(Mutex::new(None));
+    if option_env!("HORIZON_ANDROID_TEST") == Some("1") {
+        return slot;
+    }
     let found = slot.clone();
     std::thread::spawn(move || match newer() {
         Ok(Some(release)) => {
-            log::info!("Horizon launcher: update {} ({}) is out", release.name, release.code);
+            log::info!(
+                "Horizon launcher: update {} ({}) is out",
+                release.name,
+                release.code
+            );
             *found.lock().unwrap() = Some(release);
         }
         Ok(None) => {}
@@ -102,16 +113,22 @@ pub fn install(release: &Release, paths: &Paths, log: &dyn Fn(String)) -> Result
         done += n as u64;
         if done - shown >= 1 << 20 {
             shown = done;
-            log(format!("Downloading {} of {} MB", done >> 20, release.size >> 20));
+            log(format!(
+                "Downloading {} of {} MB",
+                done >> 20,
+                release.size >> 20
+            ));
         }
     }
     drop(out);
     if release.size != 0 && done != release.size {
-        return Err(format!("The update downloaded {done} of {} bytes", release.size));
+        return Err(format!(
+            "The update downloaded {done} of {} bytes",
+            release.size
+        ));
     }
     std::fs::rename(&partial, &file).map_err(|e| e.to_string())?;
     log("Opening the installer".to_owned());
     jni::platform("install_update", "");
     Ok(())
 }
-
